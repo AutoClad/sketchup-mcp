@@ -184,6 +184,17 @@ out['nested_call_refused_busy'] = busy.empty? ? nil : JSON.parse(busy).dig('erro
 out['nested_call_not_run'] = !$ran_inside
 out['status_answered_while_busy'] = status.empty? ? nil : text_of(status).to_s.include?('in flight')
 
+# 6a. A result that can't be written as JSON is answered as an error, and
+#     the client keeps its connection.
+odd = TCPSocket.new('127.0.0.1', PORT)
+odd.write(request('"\\xFF".dup.force_encoding("UTF-8")', id: 30))
+unwritable = reply_for(server, odd)
+out['unwritable_result_answered_as_error'] =
+  unwritable.empty? ? nil : JSON.parse(unwritable).key?('error') || JSON.parse(unwritable).dig('result', 'isError')
+odd.write(request(':still_here', id: 31))
+out['client_kept_after_unwritable_result'] = text_of(reply_for(server, odd))
+odd.close
+
 # 6b. A client that has its reply may send its next request at once, and the
 #     server may tick again while it is still writing to the console about
 #     the last one (the console's window pumps the event loop on Windows).

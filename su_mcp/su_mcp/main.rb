@@ -444,6 +444,9 @@ module SU_MCP
       # refused as "busy" though nothing was running.
       begin
         response = handle_jsonrpc_request(request)
+        # Here, so that a result that can't be written as JSON (a string of
+        # bytes that aren't UTF-8, say) is answered as this request's error.
+        response.to_json
       rescue Exception => e
         failure = e
       ensure
