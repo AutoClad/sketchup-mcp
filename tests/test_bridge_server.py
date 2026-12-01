@@ -72,6 +72,17 @@ def test_a_tool_call_during_another_request_is_refused_not_run(observed):
     assert observed["nested_call_not_run"] is True
 
 
+def test_a_request_sent_as_soon_as_the_last_reply_came_is_run_not_refused(observed):
+    assert observed["first_of_two_served"] == "first_ran"
+    assert observed["request_right_after_a_reply_refused_busy"] is False
+    assert observed["request_right_after_a_reply_served"] == "second_ran"
+
+
+def test_a_result_that_cannot_be_written_as_json_is_answered_as_an_error(observed):
+    assert observed["unwritable_result_answered_as_error"] is True
+    assert observed["client_kept_after_unwritable_result"] == "still_here"
+
+
 def test_server_status_is_answered_while_a_request_runs(observed):
     assert observed["status_answered_while_busy"] is True
 

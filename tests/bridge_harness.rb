@@ -16,7 +16,12 @@ end
 
 console = Object.new
 def console.show; end
-def console.write(msg) = ($bridge_log ||= []) << msg
+def console.write(msg)
+  ($bridge_log ||= []) << msg
+  # SketchUp's console window can pump the event loop while it is written
+  # to; a test sets this to stand in for that.
+  $on_console_write&.call(msg)
+end
 SKETCHUP_CONSOLE = console
 
 def file_loaded?(*) = true
@@ -178,6 +183,40 @@ busy, status = $nested || ['', '']
 out['nested_call_refused_busy'] = busy.empty? ? nil : JSON.parse(busy).dig('error', 'message').to_s.include?('busy')
 out['nested_call_not_run'] = !$ran_inside
 out['status_answered_while_busy'] = status.empty? ? nil : text_of(status).to_s.include?('in flight')
+
+# 6a. A result that can't be written as JSON is answered as an error, and
+#     the client keeps its connection.
+odd = TCPSocket.new('127.0.0.1', PORT)
+odd.write(request('"\\xFF".dup.force_encoding("UTF-8")', id: 30))
+unwritable = reply_for(server, odd)
+out['unwritable_result_answered_as_error'] =
+  unwritable.empty? ? nil : JSON.parse(unwritable).key?('error') || JSON.parse(unwritable).dig('result', 'isError')
+odd.write(request(':still_here', id: 31))
+out['client_kept_after_unwritable_result'] = text_of(reply_for(server, odd))
+odd.close
+
+# 6b. A client that has its reply may send its next request at once, and the
+#     server may tick again while it is still writing to the console about
+#     the last one (the console's window pumps the event loop on Windows).
+#     That next request is run, not refused as busy.
+first = TCPSocket.new('127.0.0.1', PORT)
+second = TCPSocket.new('127.0.0.1', PORT)
+run_until(server, 0.1)
+$after_reply = nil
+$on_console_write = lambda do |msg|
+  next unless msg.include?('Response sent') && $after_reply.nil?
+
+  $after_reply = :asking
+  second.write(request(':second_ran', id: 21))
+  $after_reply = reply_for(server, second)
+end
+first.write(request(':first_ran', id: 20))
+out['first_of_two_served'] = text_of(reply_for(server, first))
+$on_console_write = nil
+answer = $after_reply.is_a?(String) && !$after_reply.empty? ? JSON.parse($after_reply) : {}
+out['request_right_after_a_reply_refused_busy'] = answer.dig('error', 'message').to_s.include?('busy')
+out['request_right_after_a_reply_served'] = answer['error'] ? nil : text_of($after_reply)
+[first, second].each { |s| s.close rescue nil }
 
 # 7. Clients that hang up are let go: one request per connection, with the
 #    connection closed once the reply has come, leaves nothing behind.
