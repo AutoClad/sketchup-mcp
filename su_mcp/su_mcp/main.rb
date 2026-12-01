@@ -437,16 +437,26 @@ module SU_MCP
                          :status => request.is_a?(Hash) && status_request?(request) }
       log "Request ##{no} started (client ##{client[:id]}, id #{request_id.inspect}): #{label}"
 
+      # The request is over before its reply goes out, not after. Writing to
+      # the Ruby Console can let a tick in (its window pumps the event loop on
+      # Windows), and a client that has its reply sends its next request at
+      # once: while this one still counted as running, that next request was
+      # refused as "busy" though nothing was running.
       begin
         response = handle_jsonrpc_request(request)
-        send_response(sock, response)
-        log "Request ##{no} finished in #{(Time.now - started).round(2)}s"
       rescue Exception => e
-        log "Request ##{no} failed after #{(Time.now - started).round(2)}s"
-        log_exception("Request ##{no} error", e)
-        send_error(sock, request_id, -32603, "#{e.class}: #{e.message}")
+        failure = e
       ensure
         @in_flight.delete(no)
+      end
+
+      if failure
+        log "Request ##{no} failed after #{(Time.now - started).round(2)}s"
+        log_exception("Request ##{no} error", failure)
+        send_error(sock, request_id, -32603, "#{failure.class}: #{failure.message}")
+      else
+        log "Request ##{no} finished in #{(Time.now - started).round(2)}s"
+        send_response(sock, response)
       end
     end
 
